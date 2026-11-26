@@ -17,7 +17,6 @@ transcription:
   language: ja-JP
   mode: verbatim
   customVocabulary:
-    - ultrathink
     - Claude Code
     - CLAUDE.md
     - Codex
