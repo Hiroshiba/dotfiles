@@ -23,6 +23,16 @@ source = "plugin/play.py"
 mode = "copy"
 variants = [{ os = "linux" }, { os = "macos" }]
 
+[dotfiles."~/.config/herdr/round-robin-sound/macos_input.py"]
+source = "plugin/macos_input.py"
+mode = "copy"
+variants = [{ os = "linux" }, { os = "macos" }]
+
+[dotfiles."~/.config/herdr/round-robin-sound/windows_input.ps1"]
+source = "plugin/windows_input.ps1"
+mode = "copy"
+variants = [{ os = "linux" }]
+
 [tasks."herdr:setup"]
 description = "通知プラグインと音声を配置する"
 run = "uv run --no-project --python 3.12 setup.py apply"

@@ -1,3 +1,4 @@
+import base64
 import fcntl
 import json
 import os
@@ -11,12 +12,16 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
+
+import macos_input
 
 PLUGIN_STATE_VERSION = 1
 NO_SOUND_PLAYED = "not_played"
 EVENT_SETTLE_SECONDS = 1.0
 PLAYBACK_TIMEOUT_SECONDS = 15
 PATH_CONVERSION_TIMEOUT_SECONDS = 5
+WINDOWS_INPUT_TIMEOUT_SECONDS = 10
 AGENT_STATUSES = frozenset({"idle", "working", "blocked", "done", "unknown"})
 NOTIFICATION_STATUSES = frozenset({"done", "blocked"})
 JSON_EVENT_NAMES = {
@@ -80,6 +85,7 @@ class _WindowsFfplay:
 
 
 type _AudioPlayer = _Afplay | _LocalFfplay | _WindowsFfplay
+type _NotificationPlatform = Literal["macos", "linux", "wsl"]
 
 
 def main() -> None:
@@ -112,7 +118,7 @@ def _handle_manual() -> None:
     plugin_root = _required_directory("HERDR_PLUGIN_ROOT")
     state_dir = _required_directory("HERDR_PLUGIN_STATE_DIR")
     _validate_sound_files(plugin_root)
-    audio_player = _resolve_audio_player()
+    audio_player = _resolve_audio_player(_notification_platform())
     file_name = _take_next_sound(_state_path(state_dir), _lock_path(state_dir))
     _play_sound(audio_player, plugin_root / "sounds" / file_name)
 
@@ -140,7 +146,11 @@ def _handle_agent_status_changed(
         return
 
     time.sleep(EVENT_SETTLE_SECONDS)
-    audio_player = _resolve_audio_player()
+    notification_platform = _notification_platform()
+    if _has_active_call_input(notification_platform, plugin_root):
+        return
+
+    audio_player = _resolve_audio_player(notification_platform)
     selection = _select_if_status_unchanged(
         state_path,
         lock_path,
@@ -404,12 +414,57 @@ def _validate_sound_files(plugin_root: Path) -> None:
             raise FileNotFoundError(f"音声ファイルがありません: {sound_path}")
 
 
-def _resolve_audio_player() -> _AudioPlayer:
+def _notification_platform() -> _NotificationPlatform:
     if sys.platform == "darwin":
-        return _Afplay(executable=_required_executable("afplay"))
+        return "macos"
     if sys.platform != "linux":
         raise RuntimeError(f"未対応のプラットフォームです: {sys.platform}")
-    if _is_wsl():
+    if "microsoft" in platform.release().lower():
+        return "wsl"
+    return "linux"
+
+
+def _has_active_call_input(
+    notification_platform: _NotificationPlatform, plugin_root: Path
+) -> bool:
+    if notification_platform == "macos":
+        return macos_input.has_active_call_input()
+    if notification_platform == "wsl":
+        return _has_active_windows_call_input(plugin_root / "windows_input.ps1")
+    return False
+
+
+def _has_active_windows_call_input(script_path: Path) -> bool:
+    script = script_path.read_text(encoding="utf-8")
+    encoded_command = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    completed = subprocess.run(
+        [
+            str(_required_executable("powershell.exe")),
+            "-NoProfile",
+            "-NonInteractive",
+            "-Mta",
+            "-OutputFormat",
+            "Text",
+            "-EncodedCommand",
+            encoded_command,
+        ],
+        check=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        timeout=WINDOWS_INPUT_TIMEOUT_SECONDS,
+    )
+    result = completed.stdout.rstrip(b"\r\n")
+    if result == b"True":
+        return True
+    if result == b"False":
+        return False
+    raise ValueError(f"Windowsの音声入力の判定結果が不正です: {result!r}")
+
+
+def _resolve_audio_player(notification_platform: _NotificationPlatform) -> _AudioPlayer:
+    if notification_platform == "macos":
+        return _Afplay(executable=_required_executable("afplay"))
+    if notification_platform == "wsl":
         return _WindowsFfplay(
             executable=_required_executable("ffplay.exe"),
             path_converter=_required_executable("wslpath"),
@@ -422,10 +477,6 @@ def _required_executable(name: str) -> Path:
     if executable is None:
         raise FileNotFoundError(f"実行ファイル{name}がPATHにありません")
     return Path(executable)
-
-
-def _is_wsl() -> bool:
-    return "microsoft" in platform.release().lower()
 
 
 def _windows_path(path_converter: Path, sound_path: Path) -> str:
