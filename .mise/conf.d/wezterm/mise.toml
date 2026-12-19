@@ -4,3 +4,9 @@ min_version = "2026.10.17"
 source = "wezterm.lua"
 mode = "copy"
 variants = [{ os = "macos" }, { os = "windows" }]
+
+[tasks."wezterm:setup"]
+description = "WezTerm用のフォントを配置する"
+tools."github:yuru7/PlemolJP" = { version = "latest", asset_pattern = "PlemolJP_v*.zip", strip_components = 1 }
+env.PYTHONIOENCODING = "utf-8"
+run = "uv run --no-project --python 3.12 setup.py"

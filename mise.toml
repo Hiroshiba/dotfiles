@@ -35,4 +35,7 @@ mode = "symlink"
 variants = [{ os = "macos" }, { os = "windows" }]
 
 [tasks.bootstrap]
-depends = ["herdr:setup"]
+depends = [
+  "herdr:setup",
+  "{% if os() in ['macos', 'windows'] %}wezterm:setup{% endif %}",
+]

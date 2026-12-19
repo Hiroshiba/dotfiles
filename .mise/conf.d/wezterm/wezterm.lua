@@ -12,7 +12,8 @@ else
 end
 
 -- フォント
-config.font = wezterm.font { family = 'PlemolJP' }
+config.font_dirs = { '.config/wezterm/fonts' }
+config.font = wezterm.font { family = 'PlemolJP Console' }
 config.font_size = 11.0
 
 -- キー設定
